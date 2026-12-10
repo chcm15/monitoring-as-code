@@ -1,0 +1,53 @@
+groups:
+  - name: servico.registros
+    rules:
+      - record: job:http_requests_error_ratio:rate5m
+        expr: |
+          sum by (job, servico) (rate(http_requests_total{status=~"5.."}[5m]))
+          /
+          sum by (job, servico) (rate(http_requests_total[5m]))
+
+      - record: job:http_request_duration_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (job, servico, le) (rate(http_request_duration_seconds_bucket[5m])))
+
+  - name: servico.alertas
+    rules:
+      - alert: ServicoIndisponivel
+        expr: probe_success{job="blackbox"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Serviço indisponível
+          description: "A sonda de {{ $labels.instance }} falha há mais de 1 minuto."
+          runbook: docs/runbook.md#servicoindisponivel
+
+      - alert: AlvoDeColetaFora
+        expr: up{job="app"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Prometheus não consegue coletar o app
+          description: "O alvo {{ $labels.instance }} não responde ao /metrics."
+          runbook: docs/runbook.md#alvodecoletafora
+
+      - alert: TaxaDeErroAlta
+        expr: job:http_requests_error_ratio:rate5m > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Taxa de erro acima de 5%
+          description: "{{ $labels.job }} responde com 5xx em mais de 5% das requisições há 5 minutos."
+          runbook: docs/runbook.md#taxadeerroalta
+
+      - alert: LatenciaAlta
+        expr: job:http_request_duration_seconds:p95_5m > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Latência p95 acima de 500 ms
+          description: "O p95 de {{ $labels.job }} passa de 500 ms há 5 minutos."
+          runbook: docs/runbook.md#latenciaalta

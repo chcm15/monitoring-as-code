@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: painel-como-codigo
+    folder: Serviço demo
+    type: file
+    # Painel vem do repositório; mudança feita na interface não sobrevive.
+    allowUiUpdates: false
+    disableDeletion: true
+    options:
+      path: /var/lib/grafana/dashboards

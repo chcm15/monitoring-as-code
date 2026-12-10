@@ -1,0 +1,23 @@
+route:
+  receiver: plantao
+  group_by: [alertname, servico]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: plantao
+      repeat_interval: 30m
+
+# Com o serviço fora, avisos derivados (coleta falhando, taxa de erro) só fazem
+# barulho. O alerta crítico do mesmo serviço silencia os avisos.
+inhibit_rules:
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: [servico]
+
+receivers:
+  - name: plantao
+    webhook_configs:
+      - url: http://alert-sink:9095/
+        send_resolved: true

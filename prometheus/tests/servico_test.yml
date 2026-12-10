@@ -1,0 +1,124 @@
+# Testes das regras com falhas simuladas: promtool test rules prometheus/tests/servico_test.yml
+rule_files:
+  - ../rules/servico.yml
+
+evaluation_interval: 15s
+
+tests:
+  # Sonda passa a falhar aos 30 s. Com "for: 1m", o alerta ainda não dispara
+  # em 1 min e já dispara em 2 min.
+  - name: sonda falhando dispara ServicoIndisponivel depois de 1 minuto
+    interval: 15s
+    input_series:
+      - series: 'probe_success{job="blackbox", instance="http://app:8000/health", servico="demo"}'
+        values: "1 1 0x10"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ServicoIndisponivel
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ServicoIndisponivel
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: blackbox
+              instance: http://app:8000/health
+              servico: demo
+            exp_annotations:
+              summary: Serviço indisponível
+              description: "A sonda de http://app:8000/health falha há mais de 1 minuto."
+              runbook: docs/runbook.md#servicoindisponivel
+
+  - name: sonda saudável não dispara nada
+    interval: 15s
+    input_series:
+      - series: 'probe_success{job="blackbox", instance="http://app:8000/health", servico="demo"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServicoIndisponivel
+        exp_alerts: []
+
+  - name: alvo sem coleta dispara AlvoDeColetaFora
+    interval: 15s
+    input_series:
+      - series: 'up{job="app", instance="app:8000", servico="demo"}'
+        values: "1 0x10"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AlvoDeColetaFora
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: app
+              instance: app:8000
+              servico: demo
+            exp_annotations:
+              summary: Prometheus não consegue coletar o app
+              description: "O alvo app:8000 não responde ao /metrics."
+              runbook: docs/runbook.md#alvodecoletafora
+
+  # 10 erros a cada 110 requisições: cerca de 9,1%, acima do limite de 5%.
+  - name: taxa de erro de 9 por cento dispara TaxaDeErroAlta
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="app", servico="demo", route="/pedidos", status="200"}'
+        values: "0+100x20"
+      - series: 'http_requests_total{job="app", servico="demo", route="/pedidos", status="500"}'
+        values: "0+10x20"
+    promql_expr_test:
+      - expr: round(job:http_requests_error_ratio:rate5m * 1000)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{job="app", servico="demo"}'
+            value: 91
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TaxaDeErroAlta
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: app
+              servico: demo
+            exp_annotations:
+              summary: Taxa de erro acima de 5%
+              description: "app responde com 5xx em mais de 5% das requisições há 5 minutos."
+              runbook: docs/runbook.md#taxadeerroalta
+
+  # 1 erro a cada 101 requisições: abaixo do limite.
+  - name: taxa de erro de 1 por cento não dispara
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="app", servico="demo", route="/pedidos", status="200"}'
+        values: "0+100x20"
+      - series: 'http_requests_total{job="app", servico="demo", route="/pedidos", status="500"}'
+        values: "0+1x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TaxaDeErroAlta
+        exp_alerts: []
+
+  # 90% das requisições entre 0,5 s e 1 s: p95 perto de 0,97 s.
+  - name: latência alta dispara LatenciaAlta
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="app", servico="demo", le="0.25"}'
+        values: "0+0x20"
+      - series: 'http_request_duration_seconds_bucket{job="app", servico="demo", le="0.5"}'
+        values: "0+10x20"
+      - series: 'http_request_duration_seconds_bucket{job="app", servico="demo", le="1.0"}'
+        values: "0+100x20"
+      - series: 'http_request_duration_seconds_bucket{job="app", servico="demo", le="+Inf"}'
+        values: "0+100x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LatenciaAlta
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: app
+              servico: demo
+            exp_annotations:
+              summary: Latência p95 acima de 500 ms
+              description: "O p95 de app passa de 500 ms há 5 minutos."
+              runbook: docs/runbook.md#latenciaalta
